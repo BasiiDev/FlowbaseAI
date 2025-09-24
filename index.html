@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flowbase - Playground (Code Editor)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+        .focusable:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+        .focusable:focus { outline: none; }
+        #viewport { background-color: #f9fafb; background-image: radial-gradient(#d1d5db 1px, transparent 1px); background-size: 20px 20px; cursor: grab; }
+        #viewport:active { cursor: grabbing; }
+        .node { box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); transition: box-shadow 0.2s, border-color 0.2s; position: relative; }
+        .node.selected { box-shadow: 0 0 0 1px #D3D3D3; border-color: #D3D3D3; }
+        .node-drag-handle { cursor: move; user-select: none; -webkit-user-select: none; }
+        .node-preview-wrapper { position: relative; overflow: hidden; }
+        .node-preview-iframe {
+            width: 1920px;
+            height: 1080px;
+            border: none;
+            background-color: white;
+            transform-origin: top left;
+            will-change: transform;
+            image-rendering: crisp-edges;
+            image-rendering: -webkit-optimize-contrast;
+        }
+        .resize-handle { position: absolute; width: 16px; height: 16px; right: 0; bottom: 0; cursor: se-resize; z-index: 10; }
+        #code-editor-textarea { font-family: 'Courier New', Courier, monospace; font-size: 13px; min-height: 300px; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2; }
+        body.fullscreen-mode #sidebar, body.fullscreen-mode header { display: none; }
+        body.fullscreen-mode #main-content { margin-left: 0 !important; height: 100vh; }
+        #context-menu, #project-context-menu { position: fixed; z-index: 1000; width: 180px; background-color: white; border-radius: 0.5rem; box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); border: 1px solid #e5e7eb; padding: 0.5rem; display: none; }
+        .context-menu-item { display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0.5rem; font-size: 0.875rem; border-radius: 0.25rem; cursor: pointer; color: #374151; }
+        .context-menu-item:hover { background-color: #f3f4f6; }
+        .context-menu-item i { font-size: 1rem; color: #6b7280; }
+        .context-menu-separator { height: 1px; background-color: #e5e7eb; margin: 0.5rem 0; }
+        button:disabled { cursor: not-allowed; background-color: #f3f4f6 !important; color: #9ca3af !important; }
+        button:disabled i { color: #9ca3af !important; }
+        /* --- START PÅ NY FUNKSJON --- */
+        #json-display-area { font-family: 'Courier New', Courier, monospace; font-size: 12px; min-height: 250px; resize: vertical; tab-size: 2; }
+        /* --- SLUTT PÅ NY FUNKSJON --- */
+    </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 overflow-hidden">
+
+    <div class="relative h-screen flex">
+        <aside id="sidebar" class="bg-white w-64 fixed inset-y-0 left-0 z-40 flex flex-col border-r border-zinc-200 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out">
+            <div class="flex items-center h-16 px-4 border-b border-zinc-200"><button class="w-full flex items-center gap-3 text-left px-3 py-2 rounded-md transition-colors hover:bg-zinc-100 active:bg-zinc-200 focusable cursor-pointer"><div class="w-8 h-8 flex items-center justify-center bg-zinc-900 text-white rounded"><i class='bx bx-layer text-lg'></i></div><span class="font-semibold text-sm flex-1">Flowbase</span><i class='bx bx-unfold text-zinc-500'></i></button></div>
+           
+            <nav class="flex-1 p-4 flex flex-col">
+                <div class="flex items-center justify-between mb-2 px-3">
+                    <h3 class="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Prosjekter</h3>
+                    <button id="add-new-project-btn" title="Nytt prosjekt" class="h-6 w-6 flex items-center justify-center text-zinc-500 hover:bg-zinc-200 hover:text-zinc-800 rounded-md focusable">
+                        <i class='bx bx-plus text-lg'></i>
+                    </button>
+                </div>
+                <ul id="project-list" class="flex-1 overflow-y-auto space-y-1">
+                    <!-- Prosjektliste blir generert av JS her -->
+                </ul>
+            </nav>
+           
+            <div class="p-3 border-t border-zinc-200 relative">
+                <div id="profile-dropdown" class="absolute bottom-full mb-2 left-3 right-3 bg-white border border-zinc-200 rounded-md shadow-lg p-2 z-10 hidden">
+                    <a href="#" id="open-settings-modal-btn" class="flex items-center gap-2 w-full text-left px-3 py-1.5 text-sm text-zinc-700 rounded-md hover:bg-zinc-100"><i class='bx bx-cog text-zinc-500'></i><span>Innstillinger</span></a>
+                    <a href="#" id="open-account-modal-btn" class="flex items-center gap-2 w-full text-left px-3 py-1.5 text-sm text-zinc-700 rounded-md hover:bg-zinc-100"><i class='bx bx-user-circle text-zinc-500'></i><span>Administrer konto</span></a>
+                    <div class="h-px bg-zinc-200 my-2"></div>
+                    <a href="#" class="flex items-center gap-2 w-full text-left px-3 py-1.5 text-sm text-red-600 rounded-md hover:bg-red-50"><i class='bx bx-log-out'></i><span>Logg ut</span></a>
+                </div>
+                <button id="profile-toggle-btn" class="w-full flex items-center gap-3 text-left px-3 py-2 rounded-md transition-colors hover:bg-zinc-100 active:bg-zinc-200 focusable cursor-pointer">
+                    <img id="user-avatar" src="" alt="User avatar" class="w-8 h-8 rounded-full">
+                    <div class="flex-1 overflow-hidden"><p id="user-name" class="text-sm font-medium truncate"></p><p id="user-email" class="text-xs text-zinc-500 truncate"></p></div>
+                    <i id="profile-toggle-icon" class='bx bx-chevron-up text-zinc-500'></i>
+                </button>
+            </div>
+        </aside>
+        <div id="main-content" class="flex-1 flex flex-col transition-all duration-300 ease-in-out lg:ml-64">
+            <header class="flex items-center h-16 px-4 lg:px-6 gap-4 border-b border-zinc-200 bg-white/80 backdrop-blur-sm sticky top-0 z-30">
+                <button id="sidebar-toggle" class="lg:hidden text-zinc-600 transition-colors hover:text-zinc-900 focusable" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false"><i class='bx bx-menu text-2xl'></i></button>
+               
+                <button id="open-new-node-modal-btn" class="h-9 px-4 bg-zinc-100 text-zinc-800 text-sm font-semibold rounded-md hover:bg-zinc-200 focusable flex items-center gap-2"><i class='bx bx-plus'></i><span>Ny node</span></button>
+                <button id="generate-ai-btn" class="h-9 px-4 text-sm font-semibold rounded-md focusable flex items-center gap-2" disabled><i class='bx bxs-sparkle'></i><span>Generer (AI)</span></button>
+
+                <div class="flex-1"></div>
+                <div class="flex items-center gap-2">
+                    <button id="undo-btn" title="Angre (Ctrl+Z)" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-undo text-lg'></i></button>
+                    <button id="redo-btn" title="Gjør om (Ctrl+Y)" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-redo text-lg'></i></button>
+                    <div class="w-px h-5 bg-zinc-200 mx-1"></div>
+                    <button id="fullscreen-toggle-btn" title="Fullskjerm" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-fullscreen text-lg'></i></button>
+                    <!-- --- START PÅ NY FUNKSJON --- -->
+                    <button id="export-json-btn" title="Eksporter/Importer JSON" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-data text-lg'></i></button>
+                    <!-- --- SLUTT PÅ NY FUNKSJON --- -->
+                    <div class="w-px h-5 bg-zinc-200 mx-1"></div>
+                    <button id="zoom-to-fit-btn" title="Zoom til innhold" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-expand text-lg'></i></button>
+                    <button id="zoom-out-btn" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-minus'></i></button>
+                    <span id="zoom-display" class="text-sm font-mono w-12 text-center">100%</span>
+                    <button id="zoom-in-btn" class="h-9 w-9 flex items-center justify-center bg-zinc-100 hover:bg-zinc-200 rounded-md focusable"><i class='bx bx-plus'></i></button>
+                    <button id="zoom-reset-btn" class="h-9 px-3 text-sm bg-zinc-100 hover:bg-zinc-200 rounded-md focusable">Reset</button>
+                </div>
+            </header>
+            <main id="viewport" class="flex-1 relative overflow-hidden"><div id="canvas" class="absolute top-0 left-0"></div></main>
+        </div>
+        <div id="sidebar-overlay" class="fixed inset-0 bg-black/40 z-30 hidden lg:hidden"></div>
+       
+        <!-- Modals -->
+        <div id="new-node-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4"><div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative"><button id="close-new-node-modal-btn" class="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 focusable rounded-full p-1"><i class='bx bx-x text-2xl'></i></button><div class="space-y-6"><div class="space-y-1"><h2 class="text-lg font-bold text-zinc-900">Ny node</h2><p class="text-sm text-zinc-500">Opprett en ny nettside med en tittel.</p></div><div class="space-y-4"><div class="space-y-2"><label for="modal-title-input" class="text-sm font-medium text-zinc-800">Tittel</label><input type="text" id="modal-title-input" class="w-full h-9 border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 px-2 text-sm"></div></div><div class="flex justify-end gap-3"><button id="cancel-create-node-btn" class="px-4 h-9 text-sm font-semibold bg-white border border-zinc-300 hover:bg-zinc-50 rounded-md">Avbryt</button><button id="confirm-create-node-btn" class="px-4 h-9 text-sm font-semibold text-white bg-zinc-900 hover:bg-zinc-700 rounded-md">Opprett node</button></div></div></div></div>
+        <div id="edit-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4"><div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative"><button id="close-edit-modal-btn" class="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 focusable rounded-full p-1"><i class='bx bx-x text-2xl'></i></button><input type="hidden" id="edit-node-id"><div class="space-y-6"><div class="space-y-1"><h2 class="text-lg font-bold text-zinc-900">Rediger node</h2><p class="text-sm text-zinc-500">Gjør endringer på noden din her. Klikk lagre når du er ferdig.</p></div><div class="space-y-4"><div class="space-y-2"><label for="edit-title" class="text-sm font-medium text-zinc-800">Tittel</label><input type="text" id="edit-title" class="w-full h-9 border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 px-2 text-sm"></div></div><div class="flex justify-end gap-3"><button id="cancel-edit-btn" class="px-4 h-9 text-sm font-semibold bg-white border border-zinc-300 hover:bg-zinc-50 rounded-md">Avbryt</button><button id="update-node-btn" class="px-4 h-9 text-sm font-semibold text-white bg-zinc-900 hover:bg-zinc-700 rounded-md">Lagre endringer</button></div></div></div></div>
+        <div id="code-editor-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4"><div class="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6 relative flex flex-col max-h-[90vh]"><button id="close-code-editor-btn" class="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 focusable rounded-full p-1"><i class='bx bx-x text-2xl'></i></button><input type="hidden" id="edit-code-node-id"><div class="space-y-1 mb-4"><h2 class="text-lg font-bold text-zinc-900">Rediger nodekode</h2><p class="text-sm text-zinc-500">Rediger HTML-innholdet i denne noden direkte.</p></div><div class="flex-1 overflow-y-auto"><textarea id="code-editor-textarea" class="w-full h-full border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 p-2 resize-none"></textarea></div><div class="flex justify-end gap-3 mt-4"><button id="cancel-code-edit-btn" class="px-4 h-9 text-sm font-semibold bg-white border border-zinc-300 hover:bg-zinc-50 rounded-md">Avbryt</button><button id="save-code-changes-btn" class="px-4 h-9 text-sm font-semibold text-white bg-zinc-900 hover:bg-zinc-700 rounded-md">Lagre endringer</button></div></div></div>
+        <div id="settings-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4"><div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative"><button id="close-settings-modal-btn" class="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 focusable rounded-full p-1"><i class='bx bx-x text-2xl'></i></button><div class="space-y-6"><div class="space-y-1"><h2 class="text-lg font-bold text-zinc-900">Systeminnstillinger</h2><p class="text-sm text-zinc-500">Administrer applikasjonsdata og innstillinger.</p></div><div class="p-4 border border-red-200 bg-red-50 rounded-lg"><h3 class="text-sm font-semibold text-red-800">Farlig sone</h3><p class="text-sm text-red-600 mt-1 mb-3">Disse handlingene kan ikke angres. Vær helt sikker før du fortsetter.</p><button id="clear-all-data-btn" class="w-full px-4 h-9 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md">Tøm alle prosjektdata</button><p class="text-xs text-zinc-500 mt-2">Dette vil slette alle noder i alle dine prosjekter, men beholde brukerinformasjonen din.</p></div><div class="flex justify-end gap-3"><button id="cancel-settings-btn" class="px-4 h-9 text-sm font-semibold bg-white border border-zinc-300 hover:bg-zinc-50 rounded-md">Lukk</button></div></div></div></div>
+        <div id="account-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4"><div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative"><button id="close-account-modal-btn" class="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 focusable rounded-full p-1"><i class='bx bx-x text-2xl'></i></button><div class="space-y-6"><div class="space-y-1"><h2 class="text-lg font-bold text-zinc-900">Administrer din konto</h2><p class="text-sm text-zinc-500">Endre ditt navn, e-postadresse og avatar.</p></div><div class="space-y-4"><div class="space-y-2"><label for="account-name-input" class="text-sm font-medium text-zinc-800">Navn</label><input type="text" id="account-name-input" class="w-full h-9 border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 px-2 text-sm"></div><div class="space-y-2"><label for="account-email-input" class="text-sm font-medium text-zinc-800">E-post</label><input type="email" id="account-email-input" class="w-full h-9 border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 px-2 text-sm"></div><div class="space-y-2"><label for="account-avatar-input" class="text-sm font-medium text-zinc-800">Avatar URL</label><input type="text" id="account-avatar-input" class="w-full h-9 border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 px-2 text-sm"></div></div><div class="flex justify-end gap-3"><button id="cancel-account-btn" class="px-4 h-9 text-sm font-semibold bg-white border border-zinc-300 hover:bg-zinc-50 rounded-md">Avbryt</button><button id="save-account-btn" class="px-4 h-9 text-sm font-semibold text-white bg-zinc-900 hover:bg-zinc-700 rounded-md">Lagre endringer</button></div></div></div></div>
+       
+        <!-- --- START PÅ NY FUNKSJON --- -->
+        <div id="json-modal" class="fixed inset-0 bg-black/50 z-50 hidden items-center justify-center p-4">
+            <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6 relative flex flex-col max-h-[90vh]">
+                <button id="close-json-modal-btn" class="absolute top-4 right-4 text-zinc-400 hover:text-zinc-600 focusable rounded-full p-1"><i class='bx bx-x text-2xl'></i></button>
+                <div class="space-y-1 mb-4">
+                    <h2 class="text-lg font-bold text-zinc-900">Eksporter / Importer Prosjekt-JSON</h2>
+                    <p class="text-sm text-zinc-500">Her er rådataen for det aktive prosjektet. Du kan kopiere dette for backup, eller lime inn data fra et annet prosjekt for å importere det.</p>
+                </div>
+                <div class="flex-1 overflow-y-auto">
+                    <textarea id="json-display-area" class="w-full h-full border border-zinc-300 rounded-md shadow-sm focus:ring-2 focus:ring-zinc-800 focus:border-zinc-800 p-2"></textarea>
+                </div>
+                <div class="flex justify-end gap-3 mt-4">
+                    <button id="close-json-modal-btn-footer" class="px-4 h-9 text-sm font-semibold bg-white border border-zinc-300 hover:bg-zinc-50 rounded-md">Lukk</button>
+                    <button id="copy-json-btn" class="px-4 h-9 text-sm font-semibold text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-md">Kopier til utklippstavle</button>
+                    <button id="import-json-btn" class="px-4 h-9 text-sm font-semibold text-white bg-zinc-900 hover:bg-zinc-700 rounded-md">Lagre som nytt prosjekt</button>
+                </div>
+            </div>
+        </div>
+        <!-- --- SLUTT PÅ NY FUNKSJON --- -->
+    </div>
+
+    <!-- Kontekstmenyer -->
+    <div id="context-menu"><button id="ctx-edit-btn" class="context-menu-item"><i class='bx bxs-pencil'></i><span>Rediger tittel</span></button><button id="ctx-code-btn" class="context-menu-item"><i class='bx bx-code-alt'></i><span>Rediger kode</span></button><button id="ctx-duplicate-btn" class="context-menu-item"><i class='bx bx-copy'></i><span>Dupliser</span></button><button id="ctx-front-btn" class="context-menu-item"><i class='bx bx-layer-plus'></i><span>Bring to front</span></button><div class="context-menu-separator"></div><button id="ctx-delete-btn" class="context-menu-item" style="color: #dc2626;"><i class='bx bx-trash'></i><span>Slett</span></button></div>
+    <div id="project-context-menu"><button id="project-ctx-rename-btn" class="context-menu-item"><i class='bx bxs-pencil'></i><span>Endre navn</span></button><button id="project-ctx-delete-btn" class="context-menu-item" style="color: #dc2626;"><i class='bx bx-trash'></i><span>Fjern</span></button></div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- DOM-elementer ---
+        const viewport = document.getElementById('viewport');
+        const canvas = document.getElementById('canvas');
+        const contextMenu = document.getElementById('context-menu');
+        const projectContextMenu = document.getElementById('project-context-menu');
+       
+        // Header-knapper
+        const zoomInBtn = document.getElementById('zoom-in-btn');
+        const zoomOutBtn = document.getElementById('zoom-out-btn');
+        const zoomResetBtn = document.getElementById('zoom-reset-btn');
+        const zoomDisplay = document.getElementById('zoom-display');
+        const fullscreenToggleBtn = document.getElementById('fullscreen-toggle-btn');
+        const zoomToFitBtn = document.getElementById('zoom-to-fit-btn');
+        const undoBtn = document.getElementById('undo-btn');
+        const redoBtn = document.getElementById('redo-btn');
+        const openNewNodeModalBtn = document.getElementById('open-new-node-modal-btn');
+
+        // Sidebar prosjekt-elementer
+        const projectList = document.getElementById('project-list');
+        const addNewProjectBtn = document.getElementById('add-new-project-btn');
+
+        // "Ny node"-modal
+        const newNodeModal = document.getElementById('new-node-modal');
+        const closeNewNodeModalBtn = document.getElementById('close-new-node-modal-btn');
+        const confirmCreateNodeBtn = document.getElementById('confirm-create-node-btn');
+        const cancelCreateNodeBtn = document.getElementById('cancel-create-node-btn');
+        const modalTitleInput = document.getElementById('modal-title-input');
+
+        // "Rediger node"-modal
+        const editModal = document.getElementById('edit-modal');
+        const closeEditModalBtn = document.getElementById('close-edit-modal-btn');
+        const editNodeIdInput = document.getElementById('edit-node-id');
+        const editTitleInput = document.getElementById('edit-title');
+        const updateNodeBtn = document.getElementById('update-node-btn');
+        const cancelEditBtn = document.getElementById('cancel-edit-btn');
+
+        // "Rediger kode"-modal
+        const codeEditorModal = document.getElementById('code-editor-modal');
+        const closeCodeEditorBtn = document.getElementById('close-code-editor-btn');
+        const codeEditorTextarea = document.getElementById('code-editor-textarea');
+        const editCodeNodeIdInput = document.getElementById('edit-code-node-id');
+        const saveCodeChangesBtn = document.getElementById('save-code-changes-btn');
+        const cancelCodeEditBtn = document.getElementById('cancel-code-edit-btn');
+
+        // Bruker- og profil-elementer
+        const userAvatarEl = document.getElementById('user-avatar');
+        const userNameEl = document.getElementById('user-name');
+        const userEmailEl = document.getElementById('user-email');
+        const profileToggleBtn = document.getElementById('profile-toggle-btn');
+        const profileDropdown = document.getElementById('profile-dropdown');
+        const profileToggleIcon = document.getElementById('profile-toggle-icon');
+        const openSettingsModalBtn = document.getElementById('open-settings-modal-btn');
+        const openAccountModalBtn = document.getElementById('open-account-modal-btn');
+
+        // "Innstillinger"-modal
+        const settingsModal = document.getElementById('settings-modal');
+        const closeSettingsModalBtn = document.getElementById('close-settings-modal-btn');
+        const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
+        const clearAllDataBtn = document.getElementById('clear-all-data-btn');
+
+        // "Administrer konto"-modal
+        const accountModal = document.getElementById('account-modal');
+        const closeAccountModalBtn = document.getElementById('close-account-modal-btn');
+        const cancelAccountBtn = document.getElementById('cancel-account-btn');
+        const saveAccountBtn = document.getElementById('save-account-btn');
+        const accountNameInput = document.getElementById('account-name-input');
+        const accountEmailInput = document.getElementById('account-email-input');
+        const accountAvatarInput = document.getElementById('account-avatar-input');
+
+        // --- START PÅ NY FUNKSJON ---
+        const exportJsonBtn = document.getElementById('export-json-btn');
+        const jsonModal = document.getElementById('json-modal');
+        const closeJsonModalBtn = document.getElementById('close-json-modal-btn');
+        const closeJsonModalBtnFooter = document.getElementById('close-json-modal-btn-footer');
+        const jsonDisplayArea = document.getElementById('json-display-area');
+        const copyJsonBtn = document.getElementById('copy-json-btn');
+        const importJsonBtn = document.getElementById('import-json-btn');
+        // --- SLUTT PÅ NY FUNKSJON ---
+
+        // --- Tilstand og Animasjon ---
+        let state; let targetState = { transform: { scale: 1, tx: 0, ty: 0 } }; let isAnimating = false, animationFrameId; const ANIMATION_SPEED = 0.2, ANIMATION_THRESHOLD = 0.001; let lastTimestamp = 0; const ZOOM_SENSITIVITY = 0.001, MIN_SCALE = 0.1, MAX_SCALE = 4.0; let isPanning = false, panStart = { x: 0, y: 0 }; let isDraggingNode = false, dragStart = { x: 0, y: 0 }, draggedNodeId = null; let saveTimeout; let isResizing = false, resizeStart = {}, resizingNodeId = null; let history = []; let redoStack = []; const MAX_HISTORY_STATES = 50;
+
+        // --- Kjernefunksjoner ---
+        function saveState() { clearTimeout(saveTimeout); saveTimeout = setTimeout(() => { try { const allDataJSON = localStorage.getItem('flowbaseData'); if (!allDataJSON) { console.error("Kan ikke lagre, ingen brukerdata funnet."); return; } const allData = JSON.parse(allDataJSON); allData.projects[state.id] = state; localStorage.setItem('flowbaseData', JSON.stringify(allData)); renderProjectList(); } catch (e) { console.error("Kunne ikke lagre tilstand:", e); } }, 300); }
+        function loadState() { const savedDataJSON = localStorage.getItem('flowbaseData'); let allData = null; if (savedDataJSON) { try { allData = JSON.parse(savedDataJSON); } catch (e) { console.error("Kunne ikke parse lagret data:", e); allData = null; } } if (!allData || !allData.currentUser || !allData.projects || Object.keys(allData.projects).length === 0) { console.log("Ingen gyldig data funnet, oppretter standard bruker og prosjekt."); const defaultProjectId = `project_${Date.now()}`; const defaultProject = { id: defaultProjectId, name: "Mitt Første Prosjekt", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), nodes: {}, selectedNodeIds: [], transform: { scale: 1, tx: 0, ty: 0 }, version: 2 }; allData = { currentUser: { id: `user_${Date.now()}`, name: "shadcn", email: "m@example.com", avatar: "https://pbs.twimg.com/profile_images/1753113979454492672/pG5iO31h_400x400.jpg" }, projects: { [defaultProjectId]: defaultProject }, activeProjectId: defaultProjectId }; localStorage.setItem('flowbaseData', JSON.stringify(allData)); } state = allData.projects[allData.activeProjectId]; if (!state) { const firstProjectId = Object.keys(allData.projects)[0]; state = allData.projects[firstProjectId]; allData.activeProjectId = firstProjectId; localStorage.setItem('flowbaseData', JSON.stringify(allData)); } targetState.transform = { ...state.transform }; updateUserInfoUI(allData.currentUser); }
+        function updateUserInfoUI(user) { if (!user) return; if (userAvatarEl) userAvatarEl.src = user.avatar; if (userNameEl) userNameEl.textContent = user.name; if (userEmailEl) userEmailEl.textContent = user.email; }
+        function updateUser(updatedData) { try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData || !allData.currentUser) return; Object.assign(allData.currentUser, updatedData); localStorage.setItem('flowbaseData', JSON.stringify(allData)); updateUserInfoUI(allData.currentUser); } catch (e) { console.error("Kunne ikke oppdatere bruker:", e); } }
+        function createNodeHTML(title) { const bodyText = "Dette er innholdet på den nye siden din. Du kan redigere koden direkte."; return `<!DOCTYPE html><html lang="no"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><script src="https://cdn.tailwindcss.com"><\/script><style> body { font-family: sans-serif; } </style><title>${title}</title></head><body class="bg-white text-gray-800"><div class="max-w-md mx-auto p-6"><h1 class="text-2xl font-bold mb-2">${title}</h1><p class="text-gray-600">${bodyText}</p></div></body></html>`; }
+        function renderCanvas() { canvas.style.transform = `translate(${state.transform.tx}px, ${state.transform.ty}px) scale(${state.transform.scale})`; zoomDisplay.textContent = `${Math.round(state.transform.scale * 100)}%`; }
+        function renderNode(node) { let nodeEl = document.getElementById(node.id); if (!nodeEl) { nodeEl = document.createElement('div'); nodeEl.id = node.id; nodeEl.className = 'node absolute bg-white rounded-lg border-zinc-200 flex flex-col'; nodeEl.innerHTML = `<div class="node-drag-handle bg-zinc-100 px-2 flex items-center justify-between border-b border-zinc-200 rounded-t-lg"><span class="node-title text-xs font-semibold truncate">${node.title}</span><div class="flex items-center gap-1"><button title="Rediger" class="edit-btn h-5 w-5 hover:bg-zinc-200 rounded flex items-center justify-center"><i class='bx bx-pencil text-xs'></i></button><button title="Vis kode" class="code-btn h-5 w-5 hover:bg-zinc-200 rounded flex items-center justify-center"><i class='bx bx-code-alt text-xs'></i></button><button title="Åpne i ny fane" class="open-tab-btn h-5 w-5 hover:bg-zinc-200 rounded flex items-center justify-center"><i class='bx bx-link-external text-xs'></i></button><button title="Slett" class="delete-btn h-5 w-5 hover:bg-zinc-200 rounded flex items-center justify-center"><i class='bx bx-trash text-xs'></i></button></div></div><div class="node-preview-wrapper flex-1 bg-zinc-50 p-1 rounded-b-lg"><iframe class="node-preview-iframe" sandbox="allow-scripts"></iframe></div><div class="resize-handle"></div>`; canvas.appendChild(nodeEl); nodeEl.querySelector('.node-drag-handle').addEventListener('mousedown', (e) => onNodeDragStart(e, node.id)); nodeEl.addEventListener('click', (e) => onNodeClick(e, node.id)); nodeEl.querySelector('.edit-btn').addEventListener('click', (e) => { e.stopPropagation(); openEditModal(node.id); }); nodeEl.querySelector('.code-btn').addEventListener('click', (e) => { e.stopPropagation(); openCodeEditorModal(node.id); }); nodeEl.querySelector('.open-tab-btn').addEventListener('click', (e) => { e.stopPropagation(); openNodeInNewTab(node.id); }); nodeEl.querySelector('.delete-btn').addEventListener('click', (e) => { e.stopPropagation(); if (confirm(`Slette "${node.title}"?`)) { recordHistory(); deleteNode(node.id); } }); nodeEl.querySelector('.resize-handle').addEventListener('mousedown', (e) => onNodeResizeStart(e, node.id)); nodeEl.addEventListener('contextmenu', (e) => showContextMenu(e, node.id)); } const nodeWidth = node.width || 320, headerHeight = 37, previewHeight = nodeWidth * (1080 / 1920), totalHeight = headerHeight + previewHeight; nodeEl.style.width = `${nodeWidth}px`; nodeEl.style.height = `${totalHeight}px`; nodeEl.style.left = `${node.x}px`; nodeEl.style.top = `${node.y}px`; const previewWrapper = nodeEl.querySelector('.node-preview-wrapper'); previewWrapper.style.height = `${previewHeight}px`; const iframe = nodeEl.querySelector('iframe'); const scale = nodeWidth / 1920; iframe.style.transform = `scale(${scale})`; if (iframe.srcdoc !== node.html) { iframe.srcdoc = node.html; } nodeEl.querySelector('.node-title').textContent = node.title; nodeEl.classList.toggle('selected', state.selectedNodeIds.includes(node.id)); }
+        function renderAll() { canvas.innerHTML = ''; Object.values(state.nodes).forEach(renderNode); renderCanvas(); }
+        function tick(timestamp) { if (!isAnimating) return; const deltaTime = timestamp - lastTimestamp; lastTimestamp = timestamp; const frameIndependentSpeed = 1 - Math.pow(1 - ANIMATION_SPEED, deltaTime * 60 / 1000); state.transform.scale += (targetState.transform.scale - state.transform.scale) * frameIndependentSpeed; state.transform.tx += (targetState.transform.tx - state.transform.tx) * frameIndependentSpeed; state.transform.ty += (targetState.transform.ty - state.transform.ty) * frameIndependentSpeed; renderCanvas(); const isFinished = Math.abs(targetState.transform.scale - state.transform.scale) < ANIMATION_THRESHOLD && Math.abs(targetState.transform.tx - state.transform.tx) < ANIMATION_THRESHOLD && Math.abs(targetState.transform.ty - state.transform.ty) < ANIMATION_THRESHOLD; if (isFinished) { state.transform = { ...targetState.transform }; renderCanvas(); isAnimating = false; saveState(); } else { animationFrameId = requestAnimationFrame(tick); } }
+        function startAnimation() { if (!isAnimating) { isAnimating = true; lastTimestamp = performance.now(); animationFrameId = requestAnimationFrame(tick); } }
+        function recordHistory() { redoStack = []; history.push(JSON.parse(JSON.stringify(state))); if (history.length > MAX_HISTORY_STATES) { history.shift(); } updateUndoRedoButtons(); }
+        function updateUndoRedoButtons() { undoBtn.disabled = history.length === 0; redoBtn.disabled = redoStack.length === 0; }
+        function undo() { if (history.length === 0) return; redoStack.push(JSON.parse(JSON.stringify(state))); state = history.pop(); targetState.transform = { ...state.transform }; renderAll(); saveState(); updateUndoRedoButtons(); }
+        function redo() { if (redoStack.length === 0) return; history.push(JSON.parse(JSON.stringify(state))); state = redoStack.pop(); targetState.transform = { ...state.transform }; renderAll(); saveState(); updateUndoRedoButtons(); }
+        function createNode(title) { recordHistory(); const id = `node_${Date.now()}`; const html = createNodeHTML(title); const { clientWidth, clientHeight } = viewport; const visualNodeWidth = 320, visualNodeHeight = 37 + (320 * (1080 / 1920)); const x = (clientWidth / 2 - visualNodeWidth / 2) / state.transform.scale - state.transform.tx / state.transform.scale; const y = (clientHeight / 2 - visualNodeHeight / 2) / state.transform.scale - state.transform.ty / state.transform.scale; const newNode = { id, title, html, x, y, width: visualNodeWidth, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; state.nodes[id] = newNode; state.updatedAt = new Date().toISOString(); renderNode(newNode); saveState(); }
+        function updateNode(id, data) { recordHistory(); const node = state.nodes[id]; if (!node) return; Object.assign(node, data); node.updatedAt = new Date().toISOString(); state.updatedAt = new Date().toISOString(); renderNode(node); saveState(); }
+        function deleteNode(id) { document.getElementById(id)?.remove(); delete state.nodes[id]; state.selectedNodeIds = state.selectedNodeIds.filter(nid => nid !== id); state.updatedAt = new Date().toISOString(); saveState(); }
+        function openNodeInNewTab(nodeId) { const node = state.nodes[nodeId]; if (!node) return; try { const newTab = window.open(); newTab.document.open(); newTab.document.write(node.html); newTab.document.close(); } catch (e) { console.error("Could not open new tab.", e); alert("Could not open new tab. Please check if your browser is blocking popups."); } }
+        function duplicateNode(nodeId) { recordHistory(); const originalNode = state.nodes[nodeId]; if (!originalNode) return; const id = `node_${Date.now()}`; const newNode = { ...originalNode, id: id, x: originalNode.x + 20, y: originalNode.y + 20, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; state.nodes[id] = newNode; state.updatedAt = new Date().toISOString(); renderNode(newNode); saveState(); }
+        function bringNodeToFront(nodeId) { const nodeEl = document.getElementById(nodeId); if (nodeEl) { canvas.appendChild(nodeEl); } }
+        function zoomToFit() { const nodesToFit = state.selectedNodeIds.length > 0 ? state.selectedNodeIds.map(id => state.nodes[id]) : Object.values(state.nodes); if (nodesToFit.length === 0) return; let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity; nodesToFit.forEach(node => { const nodeWidth = node.width || 320; const headerHeight = 37; const previewHeight = nodeWidth * (1080 / 1920); const nodeHeight = headerHeight + previewHeight; minX = Math.min(minX, node.x); minY = Math.min(minY, node.y); maxX = Math.max(maxX, node.x + nodeWidth); maxY = Math.max(maxY, node.y + nodeHeight); }); const boxWidth = maxX - minX; const boxHeight = maxY - minY; const { clientWidth: viewportWidth, clientHeight: viewportHeight } = viewport; const PADDING = 80; const scaleX = viewportWidth / (boxWidth + PADDING * 2); const scaleY = viewportHeight / (boxHeight + PADDING * 2); const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(scaleX, scaleY))); const boxCenterX = minX + boxWidth / 2; const boxCenterY = minY + boxHeight / 2; targetState.transform.scale = newScale; targetState.transform.tx = viewportWidth / 2 - boxCenterX * newScale; targetState.transform.ty = viewportHeight / 2 - boxCenterY * newScale; startAnimation(); }
+       
+        // --- Prosjektstyring ---
+        function renderProjectList() { if (!projectList) return; try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData || !allData.projects) return; const projects = Object.values(allData.projects).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)); const activeProjectId = allData.activeProjectId; projectList.innerHTML = ''; projects.forEach(project => { const isActive = project.id === activeProjectId; const li = document.createElement('li'); const link = document.createElement('a'); link.href = '#'; link.dataset.projectId = project.id; link.className = `flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors hover:bg-zinc-200 active:bg-zinc-300 focusable cursor-pointer ${isActive ? 'bg-zinc-100 text-zinc-800' : 'text-zinc-600 hover:text-zinc-900'}`; const icon = document.createElement('i'); icon.className = 'bx bx-folder text-lg text-zinc-500'; const span = document.createElement('span'); span.className = 'flex-1 truncate'; span.textContent = project.name; link.appendChild(icon); link.appendChild(span); link.addEventListener('click', (e) => { e.preventDefault(); if (!isActive) { switchProject(project.id); } }); link.addEventListener('contextmenu', (e) => showProjectContextMenu(e, project.id)); li.appendChild(link); projectList.appendChild(li); }); } catch (e) { console.error("Kunne ikke rendre prosjektliste:", e); } }
+        function switchProject(projectId) { try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData || !allData.projects[projectId]) return; allData.activeProjectId = projectId; localStorage.setItem('flowbaseData', JSON.stringify(allData)); history = []; redoStack = []; loadState(); renderAll(); renderProjectList(); updateUndoRedoButtons(); } catch (e) { console.error("Kunne ikke bytte prosjekt:", e); } }
+        function addNewProject() { const projectName = prompt("Skriv inn navnet på det nye prosjektet:", "Nytt Prosjekt"); if (projectName && projectName.trim() !== "") { try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData) return; const newProjectId = `project_${Date.now()}`; const newProject = { id: newProjectId, name: projectName.trim(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), nodes: {}, selectedNodeIds: [], transform: { scale: 1, tx: 0, ty: 0 }, version: 2 }; allData.projects[newProjectId] = newProject; allData.activeProjectId = newProjectId; localStorage.setItem('flowbaseData', JSON.stringify(allData)); switchProject(newProjectId); } catch (e) { console.error("Kunne ikke opprette nytt prosjekt:", e); } } }
+        function renameProject(projectId) { try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData || !allData.projects[projectId]) return; const currentName = allData.projects[projectId].name; const newName = prompt("Skriv inn nytt navn for prosjektet:", currentName); if (newName && newName.trim() !== "" && newName.trim() !== currentName) { allData.projects[projectId].name = newName.trim(); allData.projects[projectId].updatedAt = new Date().toISOString(); localStorage.setItem('flowbaseData', JSON.stringify(allData)); renderProjectList(); } } catch (e) { console.error("Kunne ikke endre navn på prosjekt:", e); } }
+        function deleteProject(projectId) { try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData || !allData.projects[projectId]) return; if (Object.keys(allData.projects).length <= 1) { alert("Du kan ikke slette det siste prosjektet."); return; } if (confirm(`Er du sikker på at du vil slette prosjektet "${allData.projects[projectId].name}"? Handlingen kan ikke angres.`)) { delete allData.projects[projectId]; if (allData.activeProjectId === projectId) { const remainingProjects = Object.values(allData.projects).sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)); allData.activeProjectId = remainingProjects[0].id; } localStorage.setItem('flowbaseData', JSON.stringify(allData)); switchProject(allData.activeProjectId); } } catch (e) { console.error("Kunne ikke slette prosjekt:", e); } }
+
+        // --- Event Handlers ---
+        viewport.addEventListener('mousedown', (e) => { if (e.target === viewport || e.target === canvas) { isAnimating = false; cancelAnimationFrame(animationFrameId); targetState.transform = { ...state.transform }; isPanning = true; panStart = { x: e.clientX - state.transform.tx, y: e.clientY - state.transform.ty }; } });
+        window.addEventListener('mousemove', (e) => { if (isResizing) { const node = state.nodes[resizingNodeId]; const dx = (e.clientX - resizeStart.x) / state.transform.scale; node.width = Math.max(200, resizeStart.width + dx); renderNode(node); } else if (isDraggingNode) { const dx = (e.clientX - dragStart.x) / state.transform.scale; const dy = (e.clientY - dragStart.y) / state.transform.scale; state.selectedNodeIds.forEach(id => { const node = state.nodes[id]; const originalPos = dragStart.nodes[id]; node.x = originalPos.x + dx; node.y = originalPos.y + dy; renderNode(node); }); } else if (isPanning) { state.transform.tx = e.clientX - panStart.x; state.transform.ty = e.clientY - panStart.y; targetState.transform.tx = state.transform.tx; targetState.transform.ty = state.transform.ty; renderCanvas(); } });
+        window.addEventListener('mouseup', () => { if (isResizing || isDraggingNode) { state.updatedAt = new Date().toISOString(); saveState(); } isResizing = false; isPanning = false; isDraggingNode = false; draggedNodeId = null; resizingNodeId = null; });
+        viewport.addEventListener('wheel', (e) => { e.preventDefault(); if (isPanning) isPanning = false; const rect = viewport.getBoundingClientRect(); const mouseX = e.clientX - rect.left; const mouseY = e.clientY - rect.top; const zoomFactor = 1 - e.deltaY * ZOOM_SENSITIVITY; const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetState.transform.scale * zoomFactor)); targetState.transform.tx = mouseX - (mouseX - targetState.transform.tx) * (newScale / targetState.transform.scale); targetState.transform.ty = mouseY - (mouseY - targetState.transform.ty) * (newScale / targetState.transform.scale); targetState.transform.scale = newScale; startAnimation(); });
+        function onNodeDragStart(e, nodeId) { recordHistory(); e.stopPropagation(); isDraggingNode = true; draggedNodeId = nodeId; dragStart = { x: e.clientX, y: e.clientY, nodes: {} }; if (!state.selectedNodeIds.includes(nodeId)) { onNodeClick(e, nodeId); } state.selectedNodeIds.forEach(id => { dragStart.nodes[id] = { x: state.nodes[id].x, y: state.nodes[id].y }; }); }
+        function onNodeResizeStart(e, nodeId) { recordHistory(); e.stopPropagation(); isResizing = true; resizingNodeId = nodeId; const node = state.nodes[nodeId]; resizeStart = { x: e.clientX, width: node.width || 320 }; }
+        function onNodeClick(e, nodeId) { if (e.target.closest('button') || e.target.classList.contains('resize-handle')) return; const isMultiSelect = e.metaKey || e.ctrlKey; const oldSelectedIds = [...state.selectedNodeIds]; const alreadySelected = oldSelectedIds.includes(nodeId); if (isMultiSelect) { if (alreadySelected) { state.selectedNodeIds = state.selectedNodeIds.filter(id => id !== nodeId); } else { state.selectedNodeIds.push(nodeId); } } else { state.selectedNodeIds = [nodeId]; } oldSelectedIds.forEach(id => { if (!state.selectedNodeIds.includes(id)) { document.getElementById(id)?.classList.remove('selected'); } }); state.selectedNodeIds.forEach(id => { if (!oldSelectedIds.includes(id)) { document.getElementById(id)?.classList.add('selected'); } }); saveState(); }
+        function showContextMenu(e, nodeId) { e.preventDefault(); hideAllContextMenus(); contextMenu.style.display = 'block'; contextMenu.style.left = `${e.clientX}px`; contextMenu.style.top = `${e.clientY}px`; contextMenu.dataset.nodeId = nodeId; }
+        function showProjectContextMenu(e, projectId) { e.preventDefault(); hideAllContextMenus(); projectContextMenu.style.display = 'block'; projectContextMenu.style.left = `${e.clientX}px`; projectContextMenu.style.top = `${e.clientY}px`; projectContextMenu.dataset.projectId = projectId; }
+        function hideAllContextMenus() { contextMenu.style.display = 'none'; projectContextMenu.style.display = 'none'; }
+        function hideProfileDropdown() { if (!profileDropdown.classList.contains('hidden')) { profileDropdown.classList.add('hidden'); profileToggleIcon.classList.remove('bx-chevron-down'); profileToggleIcon.classList.add('bx-chevron-up'); } }
+        window.addEventListener('click', () => { hideAllContextMenus(); hideProfileDropdown(); });
+        contextMenu.addEventListener('click', (e) => e.stopPropagation());
+        projectContextMenu.addEventListener('click', (e) => e.stopPropagation());
+
+        // --- Modal-logikk ---
+        function openNewNodeModal() { newNodeModal.classList.remove('hidden'); newNodeModal.classList.add('flex'); }
+        function closeNewNodeModal() { newNodeModal.classList.add('hidden'); newNodeModal.classList.remove('flex'); modalTitleInput.value = ''; }
+        openNewNodeModalBtn.addEventListener('click', openNewNodeModal);
+        cancelCreateNodeBtn.addEventListener('click', closeNewNodeModal);
+        closeNewNodeModalBtn.addEventListener('click', closeNewNodeModal);
+        confirmCreateNodeBtn.addEventListener('click', () => { const title = modalTitleInput.value.trim(); if (!title) { alert("Vennligst skriv inn en tittel."); return; } createNode(title); closeNewNodeModal(); });
+        function openEditModal(nodeId) { const node = state.nodes[nodeId]; if (!node) return; editNodeIdInput.value = nodeId; editTitleInput.value = node.title; editModal.classList.remove('hidden'); editModal.classList.add('flex'); }
+        function closeEditModal() { editModal.classList.add('hidden'); editModal.classList.remove('flex'); }
+        updateNodeBtn.addEventListener('click', () => { const id = editNodeIdInput.value; updateNode(id, { title: editTitleInput.value }); closeEditModal(); }); cancelEditBtn.addEventListener('click', closeEditModal); closeEditModalBtn.addEventListener('click', closeEditModal);
+        function openCodeEditorModal(nodeId) { const node = state.nodes[nodeId]; if (!node) return; editCodeNodeIdInput.value = nodeId; codeEditorTextarea.value = node.html; codeEditorModal.classList.remove('hidden'); codeEditorModal.classList.add('flex'); }
+        function closeCodeEditorModal() { codeEditorModal.classList.add('hidden'); codeEditorModal.classList.remove('flex'); codeEditorTextarea.value = ''; editCodeNodeIdInput.value = ''; }
+        saveCodeChangesBtn.addEventListener('click', () => { const nodeId = editCodeNodeIdInput.value; const newHtml = codeEditorTextarea.value; if (nodeId) { updateNode(nodeId, { html: newHtml }); } closeCodeEditorModal(); }); cancelCodeEditBtn.addEventListener('click', closeCodeEditorModal); closeCodeEditorBtn.addEventListener('click', closeCodeEditorModal);
+        function openSettingsModal() { settingsModal.classList.remove('hidden'); settingsModal.classList.add('flex'); hideProfileDropdown(); }
+        function closeSettingsModal() { settingsModal.classList.add('hidden'); settingsModal.classList.remove('flex'); }
+        function openAccountModal() { const currentUser = JSON.parse(localStorage.getItem('flowbaseData'))?.currentUser; if (!currentUser) return; accountNameInput.value = currentUser.name; accountEmailInput.value = currentUser.email; accountAvatarInput.value = currentUser.avatar; accountModal.classList.remove('hidden'); accountModal.classList.add('flex'); hideProfileDropdown(); }
+        function closeAccountModal() { accountModal.classList.add('hidden'); accountModal.classList.remove('flex'); }
+        openSettingsModalBtn.addEventListener('click', (e) => { e.preventDefault(); openSettingsModal(); });
+        openAccountModalBtn.addEventListener('click', (e) => { e.preventDefault(); openAccountModal(); });
+        closeSettingsModalBtn.addEventListener('click', closeSettingsModal); cancelSettingsBtn.addEventListener('click', closeSettingsModal);
+        closeAccountModalBtn.addEventListener('click', closeAccountModal); cancelAccountBtn.addEventListener('click', closeAccountModal);
+        saveAccountBtn.addEventListener('click', () => { const newName = accountNameInput.value.trim(); const newEmail = accountEmailInput.value.trim(); const newAvatar = accountAvatarInput.value.trim(); if (newName && newEmail && newAvatar) { updateUser({ name: newName, email: newEmail, avatar: newAvatar }); closeAccountModal(); } else { alert("Alle felter må fylles ut."); } });
+        clearAllDataBtn.addEventListener('click', () => { if (confirm("Er du helt sikker på at du vil slette alle noder fra alle prosjekter? Handlingen kan ikke angres.")) { try { const allData = JSON.parse(localStorage.getItem('flowbaseData')); if (!allData) return; Object.keys(allData.projects).forEach(projectId => { allData.projects[projectId].nodes = {}; allData.projects[projectId].selectedNodeIds = []; }); localStorage.setItem('flowbaseData', JSON.stringify(allData)); alert("Alle prosjektdata er tømt."); closeSettingsModal(); loadState(); renderAll(); } catch (e) { console.error("Kunne ikke tømme data:", e); alert("En feil oppstod under tømming av data."); } } });
+
+        // --- START PÅ NY FUNKSJON ---
+        function openJsonModal() {
+            const projectData = JSON.stringify(state, null, 2); // Formaterer JSON for lesbarhet
+            jsonDisplayArea.value = projectData;
+            jsonModal.classList.remove('hidden');
+            jsonModal.classList.add('flex');
+        }
+        function closeJsonModal() {
+            jsonModal.classList.add('hidden');
+            jsonModal.classList.remove('flex');
+        }
+        function copyJsonToClipboard() {
+            navigator.clipboard.writeText(jsonDisplayArea.value).then(() => {
+                const originalText = copyJsonBtn.textContent;
+                copyJsonBtn.textContent = 'Kopiert!';
+                setTimeout(() => { copyJsonBtn.textContent = originalText; }, 2000);
+            }, (err) => {
+                alert('Kunne ikke kopiere til utklippstavle: ', err);
+            });
+        }
+        function importJsonAsNewProject() {
+            if (!confirm("Er du sikker på at du vil importere dataene i tekstfeltet som et nytt prosjekt?")) {
+                return;
+            }
+            try {
+                const importedData = JSON.parse(jsonDisplayArea.value);
+               
+                // Enkel validering for å sjekke om det ser ut som et prosjektobjekt
+                if (typeof importedData.nodes !== 'object' || !importedData.name || !importedData.transform) {
+                    throw new Error("Dataen ser ikke ut som et gyldig prosjekt.");
+                }
+
+                const allData = JSON.parse(localStorage.getItem('flowbaseData'));
+                if (!allData) {
+                    alert("En feil oppstod: Kunne ikke finne eksisterende app-data.");
+                    return;
+                }
+
+                const newId = `project_${Date.now()}`;
+                const newName = `(Kopi) ${importedData.name}`;
+               
+                const newProject = {
+                    ...importedData,
+                    id: newId,
+                    name: newName,
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                };
+
+                allData.projects[newId] = newProject;
+                localStorage.setItem('flowbaseData', JSON.stringify(allData));
+               
+                alert(`Prosjektet "${newName}" ble importert! Bytter til det nye prosjektet.`);
+                closeJsonModal();
+                switchProject(newId);
+
+            } catch (e) {
+                console.error("Feil ved import av JSON:", e);
+                alert(`Ugyldig JSON-format eller feil i dataene. Vennligst sjekk dataene og prøv igjen.\n\nFeilmelding: ${e.message}`);
+            }
+        }
+        exportJsonBtn.addEventListener('click', openJsonModal);
+        closeJsonModalBtn.addEventListener('click', closeJsonModal);
+        closeJsonModalBtnFooter.addEventListener('click', closeJsonModal);
+        copyJsonBtn.addEventListener('click', copyJsonToClipboard);
+        importJsonBtn.addEventListener('click', importJsonAsNewProject);
+        // --- SLUTT PÅ NY FUNKSJON ---
+
+        // --- Initialisering ---
+        loadState();
+        renderAll();
+        renderProjectList();
+        updateUndoRedoButtons();
+       
+        addNewProjectBtn.addEventListener('click', addNewProject);
+        zoomInBtn.addEventListener('click', () => { targetState.transform.scale = Math.min(MAX_SCALE, targetState.transform.scale * 1.25); startAnimation(); });
+        zoomOutBtn.addEventListener('click', () => { targetState.transform.scale = Math.max(MIN_SCALE, targetState.transform.scale * 0.8); startAnimation(); });
+        zoomResetBtn.addEventListener('click', () => { targetState.transform.scale = 1; targetState.transform.tx = 0; targetState.transform.ty = 0; startAnimation(); });
+        fullscreenToggleBtn.addEventListener('click', () => document.body.classList.toggle('fullscreen-mode'));
+        zoomToFitBtn.addEventListener('click', zoomToFit);
+        undoBtn.addEventListener('click', undo);
+        redoBtn.addEventListener('click', redo);
+        document.getElementById('ctx-edit-btn').addEventListener('click', () => { const nodeId = contextMenu.dataset.nodeId; if (nodeId) openEditModal(nodeId); hideAllContextMenus(); });
+        document.getElementById('ctx-code-btn').addEventListener('click', () => { const nodeId = contextMenu.dataset.nodeId; if (nodeId) openCodeEditorModal(nodeId); hideAllContextMenus(); });
+        document.getElementById('ctx-duplicate-btn').addEventListener('click', () => { const nodeId = contextMenu.dataset.nodeId; if (nodeId) duplicateNode(nodeId); hideAllContextMenus(); });
+        document.getElementById('ctx-front-btn').addEventListener('click', () => { const nodeId = contextMenu.dataset.nodeId; if (nodeId) bringNodeToFront(nodeId); hideAllContextMenus(); });
+        document.getElementById('ctx-delete-btn').addEventListener('click', () => { const nodeId = contextMenu.dataset.nodeId; if (nodeId && confirm(`Slette "${state.nodes[nodeId].title}"?`)) { recordHistory(); deleteNode(nodeId); } hideAllContextMenus(); });
+        document.getElementById('project-ctx-rename-btn').addEventListener('click', () => { const projectId = projectContextMenu.dataset.projectId; if (projectId) renameProject(projectId); hideAllContextMenus(); });
+        document.getElementById('project-ctx-delete-btn').addEventListener('click', () => { const projectId = projectContextMenu.dataset.projectId; if (projectId) deleteProject(projectId); hideAllContextMenus(); });
+        const sidebar = document.getElementById('sidebar'), sidebarToggle = document.getElementById('sidebar-toggle'), sidebarOverlay = document.getElementById('sidebar-overlay');
+        function toggleSidebar() { sidebar.classList.toggle('-translate-x-full'); sidebar.classList.toggle('lg:translate-x-0'); sidebarOverlay.classList.toggle('hidden'); sidebarToggle.setAttribute('aria-expanded', !sidebar.classList.contains('-translate-x-full')); }
+        if (sidebarToggle) sidebarToggle.addEventListener('click', toggleSidebar);
+        if (sidebarOverlay) sidebarOverlay.addEventListener('click', toggleSidebar);
+       
+        window.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                if (!newNodeModal.classList.contains('hidden')) closeNewNodeModal();
+                if (!editModal.classList.contains('hidden')) closeEditModal();
+                if (!codeEditorModal.classList.contains('hidden')) closeCodeEditorModal();
+                if (!settingsModal.classList.contains('hidden')) closeSettingsModal();
+                if (!accountModal.classList.contains('hidden')) closeAccountModal();
+                if (!jsonModal.classList.contains('hidden')) closeJsonModal(); // --- NY FUNKSJON ---
+                if (document.body.classList.contains('fullscreen-mode')) {
+                    document.body.classList.remove('fullscreen-mode');
+                }
+            }
+            if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+            const isUndo = (event.metaKey || event.ctrlKey) && event.key === 'z';
+            const isRedo = (event.metaKey || event.ctrlKey) && (event.key === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'));
+            if (isUndo) { event.preventDefault(); undo(); }
+            if (isRedo) { event.preventDefault(); redo(); }
+        });
+
+        profileToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); const isHidden = profileDropdown.classList.toggle('hidden'); if (isHidden) { profileToggleIcon.classList.remove('bx-chevron-down'); profileToggleIcon.classList.add('bx-chevron-up'); } else { profileToggleIcon.classList.remove('bx-chevron-up'); profileToggleIcon.classList.add('bx-chevron-down'); } });
+        profileDropdown.addEventListener('click', (e) => e.stopPropagation());
+    });
+    </script>
+</body>
+</html>
